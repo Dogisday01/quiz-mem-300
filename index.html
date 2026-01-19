@@ -1,0 +1,527 @@
+<!DOCTYPE html>
+<html lang="ru">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Тест МЭМ-300</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <style>
+        .card-transition {
+            transition: transform 0.3s ease, box-shadow 0.3s ease;
+        }
+
+        .card-transition:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 10px 25px rgba(0, 0, 0, 0.1);
+        }
+    </style>
+</head>
+
+<body class="bg-gradient-to-br from-blue-50 to-indigo-100 min-h-screen">
+    <div id="root"></div>
+
+    <script src="questions-embedded.js"></script>
+    <script type="text/babel">
+        const { useState, useEffect, useMemo } = React;
+
+        // Функция перемешивания массива (Fisher-Yates)
+        function shuffleArray(array) {
+            const shuffled = [...array];
+            for (let i = shuffled.length - 1; i > 0; i--) {
+                const j = Math.floor(Math.random() * (i + 1));
+                [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
+            }
+            return shuffled;
+        }
+
+        // Перемешивание вопросов и ответов
+        function prepareQuestions(questionsData) {
+            // 1. Перемешиваем вопросы
+            const shuffledQuestions = shuffleArray([...questionsData]);
+
+            // 2. Для каждого вопроса перемешиваем ответы
+            return shuffledQuestions.map(q => ({
+                ...q,
+                answers: shuffleArray(q.answers)
+            }));
+        }
+
+        function App() {
+            const [activeTab, setActiveTab] = useState('test'); // 'test' or 'cards'
+            const [questions, setQuestions] = useState([]);
+            const [currentPage, setCurrentPage] = useState(0);
+            const [answers, setAnswers] = useState({});
+            const [showResults, setShowResults] = useState(false);
+            const [testStarted, setTestStarted] = useState(false);
+            const [cardIndex, setCardIndex] = useState(0);
+            const [showAnswer, setShowAnswer] = useState(false);
+
+            const questionsPerPage = 5;
+
+            // Инициализация вопросов при загрузке
+            useEffect(() => {
+                if (typeof QUESTIONS_DATA !== 'undefined' && !testStarted) {
+                    // Не запускаем тест автоматически, ждем нажатия кнопки
+                    // Но можно инициализировать сырые данные если нужно
+                }
+            }, []);
+
+            const startTest = () => {
+                const prepared = prepareQuestions(QUESTIONS_DATA);
+                setQuestions(prepared);
+                setAnswers({});
+                setCurrentPage(0);
+                setShowResults(false);
+                setTestStarted(true);
+            };
+
+            // Вычисляем текущие вопросы для страницы
+            const currentQuestions = useMemo(() => {
+                const start = currentPage * questionsPerPage;
+                const end = start + questionsPerPage;
+                return questions.slice(start, end);
+            }, [questions, currentPage]);
+
+            const totalPages = Math.ceil(questions.length / questionsPerPage);
+            const isLastPage = currentPage === totalPages - 1;
+            const isFirstPage = currentPage === 0;
+
+            // Обработка выбора ответа
+            const handleAnswerSelect = (questionNumber, answerIndex) => {
+                if (showResults) return;
+                setAnswers(prev => ({
+                    ...prev,
+                    [questionNumber]: answerIndex
+                }));
+            };
+
+            // Получить статус ответа на вопрос
+            const getQuestionStatus = (questionId) => {
+                if (!(questionId in answers)) return 'unanswered';
+
+                // Если результаты показываем, то возвращаем корректность
+                if (showResults) {
+                    const question = questions.find(q => q.id === questionId);
+                    if (!question) return 'unanswered';
+
+                    const selectedAnswerIndex = answers[questionId]; // индекс в перемешанной структуре
+                    // ВАЖНО: answers хранит индекс ответа в массиве answers текущего вопроса (который уже перемешан)
+                    const selectedAnswer = question.answers[selectedAnswerIndex];
+                    return selectedAnswer?.isCorrect ? 'correct' : 'incorrect';
+                }
+
+                // Иначе просто "отвечено"
+                return 'answered';
+            };
+
+            // Вычисляем результаты
+            const results = useMemo(() => {
+                let correct = 0;
+                let total = 0;
+                questions.forEach(q => {
+                    if (q.id in answers) {
+                        total++;
+                        const selectedAnswerIndex = answers[q.id];
+                        const selectedAnswer = q.answers[selectedAnswerIndex];
+                        if (selectedAnswer?.isCorrect) {
+                            correct++;
+                        }
+                    }
+                });
+                return { correct, total, totalQuestions: questions.length };
+            }, [answers, questions]);
+
+            // Сброс теста
+            const handleReset = () => {
+                setTestStarted(false);
+                setAnswers({});
+                setShowResults(false);
+            };
+
+            // Навигация по страницам
+            const handleNextPage = () => {
+                if (!isLastPage) {
+                    setCurrentPage(prev => prev + 1);
+                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                }
+            };
+
+            const handlePrevPage = () => {
+                if (!isFirstPage) {
+                    setCurrentPage(prev => prev - 1);
+                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                }
+            };
+
+            // Переход к вопросу (по индексу в массиве)
+            const goToQuestion = (idx) => {
+                const targetPage = Math.floor(idx / questionsPerPage);
+                setCurrentPage(targetPage);
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+            };
+
+            // Карточки: получить правильный ответ
+            const getCorrectAnswer = (question) => {
+                return question.answers.find(a => a.isCorrect);
+            };
+
+            // Карточки: следующая/предыдущая
+            const handleNextCard = () => {
+                if (cardIndex < questions.length - 1) {
+                    setCardIndex(prev => prev + 1);
+                    setShowAnswer(false);
+                }
+            };
+
+            const handlePrevCard = () => {
+                if (cardIndex > 0) {
+                    setCardIndex(prev => prev - 1);
+                    setShowAnswer(false);
+                }
+            };
+
+            if (!testStarted && activeTab === 'test') {
+                return (
+                    <div className="min-h-screen flex items-center justify-center p-4">
+                        <div className="bg-white rounded-2xl shadow-2xl p-8 max-w-md w-full text-center">
+                            <h1 className="text-3xl font-bold text-indigo-600 mb-4">Тест МЭМ-300</h1>
+                            <p className="text-gray-600 mb-6">Готовы начать тест?</p>
+                            <button
+                                onClick={startTest}
+                                className="bg-indigo-600 text-white px-6 py-3 rounded-lg font-semibold hover:bg-indigo-700 transition-colors"
+                            >
+                                Начать тест
+                            </button>
+                        </div>
+                    </div>
+                );
+            }
+
+            return (
+                <div className="min-h-screen p-2 md:p-4">
+                    <div className="max-w-7xl mx-auto">
+                        {/* Заголовок и вкладки */}
+                        <div className="bg-white rounded-xl shadow-lg p-6 mb-6">
+                            <h1 className="text-3xl font-bold text-indigo-600 mb-4 text-center">Тест МЭМ-300</h1>
+
+                            <div className="flex justify-center gap-4 mb-4">
+                                <button
+                                    onClick={() => {
+                                        setActiveTab('test');
+                                        setShowResults(false);
+                                    }}
+                                    className={`px-6 py-2 rounded-lg font-semibold transition-colors ${activeTab === 'test'
+                                        ? 'bg-indigo-600 text-white'
+                                        : 'bg-gray-200 text-gray-700 hover:bg-gray-300'
+                                        }`}
+                                >
+                                    Тест
+                                </button>
+                                <button
+                                    onClick={() => {
+                                        setActiveTab('cards');
+                                        setShowAnswer(false);
+                                    }}
+                                    className={`px-6 py-2 rounded-lg font-semibold transition-colors ${activeTab === 'cards'
+                                        ? 'bg-indigo-600 text-white'
+                                        : 'bg-gray-200 text-gray-700 hover:bg-gray-300'
+                                        }`}
+                                >
+                                    Карточки
+                                </button>
+                            </div>
+
+                            {activeTab === 'test' && (
+                                <div className="flex justify-between items-center">
+                                    <button
+                                        onClick={handleReset}
+                                        className="bg-red-500 text-white px-4 py-2 rounded-lg hover:bg-red-600 transition-colors"
+                                    >
+                                        Сбросить тест
+                                    </button>
+                                    <div className="text-lg font-semibold text-gray-700">
+                                        Страница {currentPage + 1} из {totalPages}
+                                    </div>
+                                    <button
+                                        onClick={() => setShowResults(!showResults)}
+                                        className="bg-green-500 text-white px-4 py-2 rounded-lg hover:bg-green-600 transition-colors"
+                                    >
+                                        {showResults ? 'Скрыть результаты' : 'Показать результаты'}
+                                    </button>
+                                </div>
+                            )}
+                        </div>
+
+                        <div className="grid grid-cols-1 lg:grid-cols-4 gap-6">
+                            {/* Основной контент */}
+                            <div className="lg:col-span-3">
+                                {activeTab === 'test' ? (
+                                    <div>
+                                        {currentQuestions.map((question, idx) => {
+                                            const questionStatus = getQuestionStatus(question.id);
+                                            const selectedAnswerIndex = answers[question.id];
+
+                                            return (
+                                                <div
+                                                    key={question.id}
+                                                    className="bg-white rounded-xl shadow-lg p-4 md:p-6 mb-4 md:mb-6 card-transition"
+                                                >
+                                                    <div className="flex items-start justify-between mb-4">
+                                                        <h2 className="text-xl font-bold text-gray-800 flex-1">
+                                                            Вопрос {currentPage * questionsPerPage + idx + 1}: {question.question}
+                                                        </h2>
+                                                        {showResults && (
+                                                            <span className={`ml-4 px-3 py-1 rounded-full text-sm font-semibold ${questionStatus === 'correct'
+                                                                ? 'bg-green-100 text-green-800'
+                                                                : questionStatus === 'incorrect'
+                                                                    ? 'bg-red-100 text-red-800'
+                                                                    : 'bg-gray-100 text-gray-800'
+                                                                }`}>
+                                                                {questionStatus === 'correct' ? '✓ Правильно' :
+                                                                    questionStatus === 'incorrect' ? '✗ Неправильно' : 'Не отвечено'}
+                                                            </span>
+                                                        )}
+                                                    </div>
+
+                                                    <div className="space-y-3">
+                                                        {question.answers.map((answer, answerIdx) => {
+                                                            const isSelected = selectedAnswerIndex === answerIdx;
+                                                            const isCorrect = answer.isCorrect;
+
+                                                            // Дефолтные стили (ярко-серый / темно-серый)
+                                                            let bgColor = 'bg-gray-50'; // ярко-серый если не выбран
+                                                            let borderColor = 'border-gray-200';
+
+                                                            // Если выбран - темно-серый (пока не показываем результаты)
+                                                            if (isSelected && !showResults) {
+                                                                bgColor = 'bg-gray-200'; // темно-серый
+                                                                borderColor = 'border-gray-400';
+                                                            } else {
+                                                                // Ховер эффект
+                                                                bgColor += ' hover:bg-gray-100';
+                                                            }
+
+                                                            if (showResults) {
+                                                                if (isCorrect) {
+                                                                    bgColor = 'bg-green-50';
+                                                                    borderColor = 'border-green-300';
+                                                                } else if (isSelected && !isCorrect) {
+                                                                    bgColor = 'bg-red-50';
+                                                                    borderColor = 'border-red-300';
+                                                                }
+                                                            }
+
+                                                            return (
+                                                                <label
+                                                                    key={answerIdx}
+                                                                    className={`flex items-start p-4 rounded-lg border-2 cursor-pointer transition-all ${bgColor} ${borderColor}`}
+                                                                >
+                                                                    <input
+                                                                        type="radio"
+                                                                        name={`question-${question.id}`}
+                                                                        checked={isSelected}
+                                                                        onChange={() => handleAnswerSelect(question.id, answerIdx)}
+                                                                        className="mt-1 mr-3 w-5 h-5 text-indigo-600"
+                                                                        disabled={showResults}
+                                                                    />
+                                                                    <span className="flex-1 text-gray-700">
+                                                                        {answer.text}
+                                                                        {showResults && isCorrect && (
+                                                                            <span className="ml-2 text-green-600 font-semibold">✓</span>
+                                                                        )}
+                                                                    </span>
+                                                                </label>
+                                                            );
+                                                        })}
+                                                    </div>
+                                                </div>
+                                            );
+                                        })}
+
+                                        {/* Пагинация */}
+                                        <div className="bg-white rounded-xl shadow-lg p-4 flex justify-between items-center">
+                                            {!isFirstPage ? (
+                                                <button
+                                                    onClick={handlePrevPage}
+                                                    className="bg-indigo-600 text-white px-6 py-2 rounded-lg hover:bg-indigo-700 transition-colors"
+                                                >
+                                                    ← Предыдущая страница
+                                                </button>
+                                            ) : (
+                                                <div></div>
+                                            )}
+                                            {!isLastPage ? (
+                                                <button
+                                                    onClick={handleNextPage}
+                                                    className="bg-indigo-600 text-white px-6 py-2 rounded-lg hover:bg-indigo-700 transition-colors"
+                                                >
+                                                    Следующая страница →
+                                                </button>
+                                            ) : (
+                                                <button
+                                                    onClick={() => setShowResults(true)}
+                                                    className="bg-green-600 text-white px-6 py-2 rounded-lg hover:bg-green-700 transition-colors"
+                                                >
+                                                    Завершить тест
+                                                </button>
+                                            )}
+                                        </div>
+
+                                        {/* Результаты */}
+                                        {showResults && (
+                                            <div className="bg-white rounded-xl shadow-lg p-6 mt-6">
+                                                <h2 className="text-2xl font-bold text-gray-800 mb-4">Результаты теста</h2>
+                                                <div className="grid grid-cols-3 gap-4">
+                                                    <div className="bg-blue-50 p-4 rounded-lg text-center">
+                                                        <div className="text-3xl font-bold text-blue-600">{results.totalQuestions}</div>
+                                                        <div className="text-gray-600">Всего вопросов</div>
+                                                    </div>
+                                                    <div className="bg-green-50 p-4 rounded-lg text-center">
+                                                        <div className="text-3xl font-bold text-green-600">{results.correct}</div>
+                                                        <div className="text-gray-600">Правильных</div>
+                                                    </div>
+                                                    <div className="bg-red-50 p-4 rounded-lg text-center">
+                                                        <div className="text-3xl font-bold text-red-600">{results.total - results.correct}</div>
+                                                        <div className="text-gray-600">Неправильных</div>
+                                                    </div>
+                                                </div>
+                                                <div className="mt-4 text-center">
+                                                    <div className="text-4xl font-bold text-indigo-600">
+                                                        {results.total > 0
+                                                            ? Math.round((results.correct / results.total) * 100)
+                                                            : 0}%
+                                                    </div>
+                                                    <div className="text-gray-600">Процент правильных ответов</div>
+                                                </div>
+                                            </div>
+                                        )}
+                                    </div>
+                                ) : (
+                                    /* Вкладка карточек */
+                                    <div className="bg-white rounded-xl shadow-lg p-8">
+                                        <div className="text-center mb-6">
+                                            <h2 className="text-2xl font-bold text-gray-800 mb-2">
+                                                Карточка {cardIndex + 1} из {questions.length}
+                                            </h2>
+                                            <div className="text-sm text-gray-500">
+                                                Вопрос №{questions[cardIndex]?.number}
+                                            </div>
+                                        </div>
+
+                                        <div className="bg-gradient-to-br from-indigo-50 to-blue-50 rounded-xl p-8 mb-6 min-h-[300px] flex items-center justify-center">
+                                            <div className="text-center w-full">
+                                                <div className="text-lg font-semibold text-gray-600 mb-4">Вопрос:</div>
+                                                <div className="text-2xl font-bold text-gray-800 mb-8">
+                                                    {questions[cardIndex]?.question}
+                                                </div>
+
+                                                {showAnswer && (
+                                                    <div className="mt-8 pt-8 border-t-2 border-indigo-200">
+                                                        <div className="text-lg font-semibold text-green-600 mb-4">Правильный ответ:</div>
+                                                        <div className="text-xl text-gray-800 bg-white rounded-lg p-4 shadow-md">
+                                                            {getCorrectAnswer(questions[cardIndex])?.text}
+                                                        </div>
+                                                    </div>
+                                                )}
+                                            </div>
+                                        </div>
+
+                                        <div className="flex justify-between items-center">
+                                            <button
+                                                onClick={handlePrevCard}
+                                                disabled={cardIndex === 0}
+                                                className={`px-6 py-3 rounded-lg font-semibold transition-colors ${cardIndex === 0
+                                                    ? 'bg-gray-300 text-gray-500 cursor-not-allowed'
+                                                    : 'bg-indigo-600 text-white hover:bg-indigo-700'
+                                                    }`}
+                                            >
+                                                ← Предыдущая
+                                            </button>
+
+                                            <button
+                                                onClick={() => setShowAnswer(!showAnswer)}
+                                                className="bg-green-600 text-white px-6 py-3 rounded-lg font-semibold hover:bg-green-700 transition-colors"
+                                            >
+                                                {showAnswer ? 'Скрыть ответ' : 'Показать ответ'}
+                                            </button>
+
+                                            <button
+                                                onClick={handleNextCard}
+                                                disabled={cardIndex === questions.length - 1}
+                                                className={`px-6 py-3 rounded-lg font-semibold transition-colors ${cardIndex === questions.length - 1
+                                                    ? 'bg-gray-300 text-gray-500 cursor-not-allowed'
+                                                    : 'bg-indigo-600 text-white hover:bg-indigo-700'
+                                                    }`}
+                                            >
+                                                Следующая →
+                                            </button>
+                                        </div>
+                                    </div>
+                                )}
+                            </div>
+
+                            {/* Боковая панель навигации (только для теста) */}
+                            {activeTab === 'test' && (
+                                <div className="lg:col-span-1">
+                                    <div className="bg-white rounded-xl shadow-lg p-4 sticky top-4">
+                                        <h3 className="text-lg font-bold text-gray-800 mb-4">Навигация</h3>
+                                        <div className="grid grid-cols-5 gap-2 max-h-[600px] overflow-y-auto p-2">
+                                            {questions.map((q, qIdx) => {
+                                                const status = getQuestionStatus(q.id);
+                                                let bgColor = 'bg-gray-200'; // light gray unchecked
+
+                                                if (showResults) {
+                                                    if (status === 'correct') bgColor = 'bg-green-500';
+                                                    else if (status === 'incorrect') bgColor = 'bg-red-500';
+                                                } else {
+                                                    // While testing: Dark Gray if answered, Light Gray if not
+                                                    if (status === 'answered') bgColor = 'bg-gray-500';
+                                                }
+
+                                                return (
+                                                    <button
+                                                        key={q.id}
+                                                        onClick={() => goToQuestion(qIdx)}
+                                                        className={`${bgColor} text-white rounded p-1 text-xs font-semibold hover:opacity-80 transition-opacity ${currentQuestions.some(cq => cq.id === q.id)
+                                                            ? 'ring-1 ring-indigo-500 ring-offset-1'
+                                                            : ''
+                                                            }`}
+                                                        title={`Вопрос ${qIdx + 1}`}
+                                                    >
+                                                        {qIdx + 1}
+                                                    </button>
+                                                );
+                                            })}
+                                        </div>
+                                        <div className="mt-4 pt-4 border-t border-gray-200">
+                                            <div className="flex items-center gap-2 mb-2">
+                                                <div className="w-4 h-4 bg-gray-300 rounded"></div>
+                                                <span className="text-sm text-gray-600">Не отвечено</span>
+                                            </div>
+                                            <div className="flex items-center gap-2 mb-2">
+                                                <div className="w-4 h-4 bg-green-500 rounded"></div>
+                                                <span className="text-sm text-gray-600">Правильно</span>
+                                            </div>
+                                            <div className="flex items-center gap-2">
+                                                <div className="w-4 h-4 bg-red-500 rounded"></div>
+                                                <span className="text-sm text-gray-600">Неправильно</span>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                            )}
+                        </div>
+                    </div>
+                </div>
+            );
+        }
+
+        ReactDOM.render(<App />, document.getElementById('root'));
+    </script>
+</body>
+
+</html>
